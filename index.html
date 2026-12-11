@@ -2154,6 +2154,12 @@ async function renderStudentForm(fid){
     ]);
     const f2=fSnap2.val(); if (!f2){btn.disabled=false;btn.textContent='Confirmar inscripción';return;}
     const allRegs2={...(f2.registrations||{}),...(rootRegSnap2.val()||{})};
+    const docNorm=numDoc.toUpperCase();
+    const dupMsg=`⚠️ Ya existe una inscripción con este número de documento. Solo se permite una inscripción por persona y no hay reprogramaciones. Si necesitas ayuda, escríbenos por WhatsApp al ${waShow}.`;
+    if (Object.values(allRegs2).some(r=>String(r.numDoc||'').toUpperCase()===docNorm)){
+      err.textContent=dupMsg; err.classList.remove('hidden');
+      btn.disabled=false; btn.textContent='Confirmar inscripción'; return;
+    }
     const slotMeta=f2.slotsMeta?.[selectedSlot];
     if (!slotMeta){alert('Franja no encontrada.');btn.disabled=false;return;}
     const countInSlot=Object.values(allRegs2).filter(r=>r.slotId===selectedSlot).length;
@@ -2164,9 +2170,13 @@ async function renderStudentForm(fid){
 
     // Save registration — write to top-level registrations/ (public write rule)
     try {
-      const regRef=push(ref(db,`registrations/${fid}`));
+      const regRef=ref(db,`registrations/${fid}/doc-${docNorm}`);
       const ts=Date.now();
-      await set(regRef,{nombre,apellido,correo,telefono,whatsapp,tipoDoc,numDoc,slotId:selectedSlot,ts,meetLink:null});
+      const txn=await runTransaction(regRef,cur=>cur?undefined:{nombre,apellido,correo,telefono,whatsapp,tipoDoc,numDoc,slotId:selectedSlot,ts,meetLink:null});
+      if (!txn.committed){
+        err.textContent=dupMsg; err.classList.remove('hidden');
+        btn.disabled=false; btn.textContent='Confirmar inscripción'; return;
+      }
 
       // Enviar copia a Google Sheets (Drive) vía Apps Script. No bloquea la inscripción si falla.
       if (f2.driveWebhook){
