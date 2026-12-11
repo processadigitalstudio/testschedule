@@ -685,7 +685,7 @@ async function renderAdminForms(mc){
         <div class="flex justify-between items-center mb-2">
           <div>
             <div class="bold" style="font-size:1rem;">${f.title}</div>
-            <div class="text-sm text-muted">Profe: ${f.teacherName||'—'} · Nivel: ${f.nivel||'—'} · Grupo: ${f.grupo||'—'} · ${regCount} inscritos</div>
+            <div class="text-sm text-muted">Profe: ${f.teacherName||'—'} · Sede: ${f.sede||'—'} · Nivel: ${f.nivel||'—'} · Grupo: ${f.grupo||'—'} · ${regCount} inscritos</div>
           </div>
           <span class="badge ${f.active?'badge-green':'badge-gray'}">${f.active?'Activo':'Cerrado'}</span>
         </div>
@@ -1482,6 +1482,18 @@ function renderTeacherNewForm(mc){
         <div><label>Grupo</label><input type="text" id="nf-grupo" placeholder="Ej: G01 — Miércoles 6pm"></div>
         <div><label>Programa</label><input type="text" id="nf-programa" placeholder="Ej: Inglés General, UNITECNAR"></div>
       </div>
+      <div class="form-row">
+        <div>
+          <label>Sede *</label>
+          <select id="nf-sede">
+            <option value="">— Selecciona —</option>
+            <option value="Cartagena">Cartagena</option>
+            <option value="Sincelejo">Sincelejo</option>
+            <option value="Barranquilla">Barranquilla</option>
+          </select>
+        </div>
+        <div></div>
+      </div>
       <label>Título del formulario</label>
       <input type="text" id="nf-title" placeholder="Ej: Examen Oral B1.2 — Noviembre 2026">
       <label>Instrucciones para los estudiantes (opcional)</label>
@@ -1681,8 +1693,10 @@ window._saveNewForm = async () => {
   const grupo=document.getElementById('nf-grupo').value.trim();
   const programa=document.getElementById('nf-programa').value.trim();
   const profe=document.getElementById('nf-profe').value.trim();
+  const sede=document.getElementById('nf-sede').value;
   const status=document.getElementById('nf-status');
   if (!title) return alert('Escribe el título de la clase.');
+  if (!sede) return alert('Selecciona la sede de la clase.');
 
   const slotsMeta={};
 
@@ -1754,7 +1768,7 @@ window._saveNewForm = async () => {
   const formRef=push(ref(db,'forms'));
   const fid=formRef.key;
   await set(formRef,{
-    title,desc,nivel,grupo,programa,driveWebhook,
+    title,desc,nivel,grupo,programa,sede,driveWebhook,
     teacherName:profe||currentUserData.name,
     teacherUid:currentUser.uid,
     teacherEmail:currentUser.email,
@@ -2143,7 +2157,7 @@ async function renderStudentForm(fid){
             headers:{'Content-Type':'text/plain;charset=utf-8'},
             body:JSON.stringify({
               ts, formId:fid, formTitle:f2.title||'', nivel:f2.nivel||'', grupo:f2.grupo||'',
-              programa:f2.programa||'', profe:f2.teacherName||'',
+              programa:f2.programa||'', sede:f2.sede||'', profe:f2.teacherName||'',
               nombre,apellido,tipoDoc,numDoc,correo,telefono,whatsapp,
               franja:slotMeta.label||'', fecha:slotMeta.date||'', horaIni:slotMeta.start||'', horaFin:slotMeta.end||''
             })
