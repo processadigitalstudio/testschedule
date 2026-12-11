@@ -2032,13 +2032,16 @@ async function renderStudentForm(fid){
       <div class="student-header">
         ${logoHtml}
         <div class="info">
-          <h1>${f.title}</h1>
-          <p>Prof. ${f.teacherName||''} · ${f.nivel||''} ${f.grupo||''}</p>
-          ${f.desc?`<p style="margin-top:4px;font-size:.82rem;white-space:pre-line;line-height:1.5;">${f.desc}</p>`:''}
+          <h1>${esc(f.title)}</h1>
+          ${(f.nivel||f.grupo)?`<p>${esc(f.nivel||'')} ${esc(f.grupo||'')}</p>`:''}
         </div>
       </div>
       <div class="student-body">
         <div id="sf-form">
+          ${f.desc?`<div class="card" style="background:linear-gradient(135deg,#f3f5f0,#e8ecdf);border:1px solid #c5ceaf;">
+            <div class="card-title">📋 Antes de inscribirte</div>
+            <p style="margin:0;font-size:.92rem;color:#2e3a20;line-height:1.65;white-space:pre-line;">${esc(f.desc)}</p>
+          </div>`:''}
           <div class="card">
             <div class="card-title">📋 Tus datos</div>
             <div class="form-row">
