@@ -798,6 +798,15 @@ async function renderAdminSettings(mc){
       <div class="mt-3">
         <button class="btn btn-primary" onclick="window._saveOrgSettings()">💾 Guardar plantilla</button>
       </div>
+    </div>
+    <div class="card">
+      <div class="card-title">📂 Inscripciones en Google Drive</div>
+      <div class="alert alert-info">Pega la URL de la aplicación web de Apps Script (termina en <code>/exec</code>). Cada nueva inscripción se agrega como una fila en tu Google Sheet. Aplica a las clases que crees después de guardarla.</div>
+      <label>URL del Apps Script</label>
+      <input type="text" id="as-drive" placeholder="https://script.google.com/macros/s/.../exec" value="${(org.driveWebhook||'').replace(/"/g,'&quot;')}">
+      <div class="mt-3">
+        <button class="btn btn-primary" onclick="window._saveOrgDrive()">💾 Guardar</button>
+      </div>
     </div>`;
   // Init Quill
   window._settingsQuill = new Quill('#as-body-editor', {
@@ -820,6 +829,15 @@ window._saveOrgSettings = async () => {
   const body = window._settingsQuill ? window._settingsQuill.root.innerHTML : '';
   await update(ref(db,`orgs/${currentUserData.orgId}`),{emailSubject:subj,emailTemplate:body});
   toast('Configuración guardada');
+};
+
+window._saveOrgDrive = async () => {
+  const url = document.getElementById('as-drive').value.trim();
+  if (url && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)){
+    alert('La URL debe ser de Apps Script y terminar en /exec.'); return;
+  }
+  await update(ref(db,`orgs/${currentUserData.orgId}`),{driveWebhook:url});
+  toast(url?'Drive conectado':'Drive desconectado');
 };
 
 async function renderAdminAccount(mc){
@@ -1020,10 +1038,10 @@ window._openClassDetail = async (fid) => {
         <table id="regs-table">
           <tr>
             <th><input type="checkbox" id="chk-all" onchange="window._toggleAllCheck(this)"></th>
-            <th>#</th><th>Nombre</th><th>Apellido</th><th>Teléfono</th><th>Correo</th>
+            <th>#</th><th>Nombre</th><th>Apellido</th><th>Documento</th><th>Teléfono</th><th>WhatsApp</th><th>Correo</th>
             <th>Franja asignada</th><th>Meet</th><th>Acciones</th>
           </tr>
-          ${regEntries.length===0?'<tr><td colspan="9" class="text-muted" style="text-align:center;padding:20px;">Sin registros</td></tr>':''}
+          ${regEntries.length===0?'<tr><td colspan="11" class="text-muted" style="text-align:center;padding:20px;">Sin registros</td></tr>':''}
           ${regEntries.map(([rid,r],i)=>{
             const slotLabel=slots[r.slotId]?.label||r.slotId||'—';
             return `<tr>
@@ -1031,7 +1049,9 @@ window._openClassDetail = async (fid) => {
               <td>${i+1}</td>
               <td>${r.nombre||''}</td>
               <td>${r.apellido||''}</td>
+              <td>${r.numDoc?`${r.tipoDoc||''} ${r.numDoc}`:'—'}</td>
               <td>${r.telefono||'—'}</td>
+              <td>${r.whatsapp||'—'}</td>
               <td>${r.correo||''}</td>
               <td>
                 <select class="slot-reassign" data-fid="${fid}" data-rid="${rid}" onchange="window._reassignSlot('${fid}','${rid}',this.value)" style="font-size:.78rem;padding:4px 6px;width:auto;">
@@ -1418,10 +1438,11 @@ window._exportClass = async (fid) => {
   if (!window.XLSX){ toast('Cargando Excel...','info'); return; }
 
   // Sheet 1: all registrations
-  const rows=[['Nombre','Apellido','Correo','Teléfono','Nivel','Franja','Fecha','Hora inicio','Hora fin','Meet','Inscrito']];
+  // Orden de columnas compatible con los Apps Script de citaciones (A..K), L reservada para "Enviado"
+  const rows=[['Nombre','Apellido','Correo','Teléfono','Franja','Fecha','Hora inicio','Hora fin','Meet','Inscrito','NIVEL','Enviado','Tipo documento','Número documento','WhatsApp']];
   regs.forEach(([,r])=>{
     const s=slots[r.slotId]||{};
-    rows.push([r.nombre||'',r.apellido||'',r.correo||'',r.telefono||'',f.nivel||'',s.label||'',s.date||'',s.start||'',s.end||'',r.meetLink||'',new Date(r.ts||0).toLocaleString('es-CO')]);
+    rows.push([r.nombre||'',r.apellido||'',r.correo||'',r.telefono||'',s.label||'',s.date||'',s.start||'',s.end||'',r.meetLink||'',new Date(r.ts||0).toLocaleString('es-CO'),f.nivel||'','',r.tipoDoc||'',r.numDoc||'',r.whatsapp||'']);
   });
 
   // Sheet 2: by slot
@@ -1726,10 +1747,14 @@ window._saveNewForm = async () => {
 
   if (!Object.keys(slotsMeta).length) return alert('Configura el generador de franjas o añade una franja manual.');
 
+  // Copia la URL de Drive de la organización al formulario (los estudiantes leen el formulario, no la organización)
+  let driveWebhook='';
+  try { driveWebhook=(await get(ref(db,`orgs/${currentUserData.orgId}/driveWebhook`))).val()||''; } catch(_) {}
+
   const formRef=push(ref(db,'forms'));
   const fid=formRef.key;
   await set(formRef,{
-    title,desc,nivel,grupo,programa,
+    title,desc,nivel,grupo,programa,driveWebhook,
     teacherName:profe||currentUserData.name,
     teacherUid:currentUser.uid,
     teacherEmail:currentUser.email,
@@ -1998,8 +2023,27 @@ async function renderStudentForm(fid){
               <div><label>Apellido *</label><input type="text" id="sf-apellido" placeholder="Tu apellido"></div>
             </div>
             <div class="form-row">
+              <div>
+                <label>Tipo de documento *</label>
+                <select id="sf-tipodoc">
+                  <option value="">— Selecciona —</option>
+                  <option value="CC">Cédula de ciudadanía (CC)</option>
+                  <option value="TI">Tarjeta de identidad (TI)</option>
+                  <option value="CE">Cédula de extranjería (CE)</option>
+                  <option value="PPT">Permiso por protección temporal (PPT)</option>
+                  <option value="PAS">Pasaporte</option>
+                  <option value="OTRO">Otro</option>
+                </select>
+              </div>
+              <div><label>Número de documento *</label><input type="text" id="sf-numdoc" inputmode="text" autocomplete="off" placeholder="Sin puntos ni espacios"></div>
+            </div>
+            <div class="form-row">
               <div><label>Correo electrónico *</label><input type="email" id="sf-correo" placeholder="tu@correo.com"></div>
-              <div><label>Teléfono / WhatsApp *</label><input type="tel" id="sf-tel" placeholder="+57 300 000 0000"></div>
+              <div></div>
+            </div>
+            <div class="form-row">
+              <div><label>Teléfono *</label><input type="tel" id="sf-tel" placeholder="+57 300 000 0000"></div>
+              <div><label>WhatsApp *</label><input type="tel" id="sf-wa" placeholder="+57 300 000 0000"></div>
             </div>
           </div>
           <div class="card">
@@ -2053,9 +2097,17 @@ async function renderStudentForm(fid){
     const apellido=document.getElementById('sf-apellido').value.trim();
     const correo=document.getElementById('sf-correo').value.trim();
     const telefono=document.getElementById('sf-tel').value.trim();
+    const whatsapp=document.getElementById('sf-wa').value.trim();
+    const tipoDoc=document.getElementById('sf-tipodoc').value;
+    const numDoc=document.getElementById('sf-numdoc').value.trim().replace(/[\s.\-]/g,'');
     const err=document.getElementById('sf-err');
 
-    if (!nombre||!apellido||!correo||!telefono||!selectedSlot){
+    err.textContent='⚠️ Completa todos tus datos y selecciona una franja.';
+    if (!nombre||!apellido||!correo||!telefono||!whatsapp||!tipoDoc||!numDoc||!selectedSlot){
+      err.classList.remove('hidden'); return;
+    }
+    if (!/^[A-Za-z0-9]{4,20}$/.test(numDoc)){
+      err.textContent='⚠️ El número de documento no es válido (4 a 20 caracteres, sin puntos ni espacios).';
       err.classList.remove('hidden'); return;
     }
     err.classList.add('hidden');
@@ -2080,7 +2132,24 @@ async function renderStudentForm(fid){
     // Save registration — write to top-level registrations/ (public write rule)
     try {
       const regRef=push(ref(db,`registrations/${fid}`));
-      await set(regRef,{nombre,apellido,correo,telefono,slotId:selectedSlot,ts:Date.now(),meetLink:null});
+      const ts=Date.now();
+      await set(regRef,{nombre,apellido,correo,telefono,whatsapp,tipoDoc,numDoc,slotId:selectedSlot,ts,meetLink:null});
+
+      // Enviar copia a Google Sheets (Drive) vía Apps Script. No bloquea la inscripción si falla.
+      if (f2.driveWebhook){
+        try {
+          fetch(f2.driveWebhook,{
+            method:'POST', mode:'no-cors',
+            headers:{'Content-Type':'text/plain;charset=utf-8'},
+            body:JSON.stringify({
+              ts, formId:fid, formTitle:f2.title||'', nivel:f2.nivel||'', grupo:f2.grupo||'',
+              programa:f2.programa||'', profe:f2.teacherName||'',
+              nombre,apellido,tipoDoc,numDoc,correo,telefono,whatsapp,
+              franja:slotMeta.label||'', fecha:slotMeta.date||'', horaIni:slotMeta.start||'', horaFin:slotMeta.end||''
+            })
+          });
+        } catch(_) {}
+      }
     } catch(e) {
       btn.disabled=false; btn.textContent='Confirmar inscripción';
       err.textContent='No se pudo guardar tu inscripción. Intenta de nuevo.';
@@ -2101,8 +2170,16 @@ async function renderStudentForm(fid){
           <span>${correo}</span>
         </div>
         <div style="display:flex;gap:10px;align-items:baseline;">
-          <span style="color:var(--muted);font-size:.82rem;min-width:80px;">WhatsApp</span>
+          <span style="color:var(--muted);font-size:.82rem;min-width:80px;">Documento</span>
+          <span>${tipoDoc} ${numDoc}</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:baseline;">
+          <span style="color:var(--muted);font-size:.82rem;min-width:80px;">Teléfono</span>
           <span>${telefono}</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:baseline;">
+          <span style="color:var(--muted);font-size:.82rem;min-width:80px;">WhatsApp</span>
+          <span>${whatsapp}</span>
         </div>
         <div style="border-top:1px solid var(--border);margin:4px 0;"></div>
         <div style="display:flex;gap:10px;align-items:baseline;">
