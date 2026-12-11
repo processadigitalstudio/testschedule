@@ -1417,14 +1417,22 @@ window._sendEmails = async (fid) => {
 
 // ── REASSIGN SLOT ─────────────────────────────────────────────────
 window._reassignSlot = async (fid,rid,newSlotId) => {
-  await update(ref(db,`forms/${fid}/registrations/${rid}`),{slotId:newSlotId,meetLink:null,calEventId:null});
+  // Las inscripciones nuevas viven en registrations/{fid}; las antiguas en forms/{fid}/registrations
+  const rootSnap=await get(ref(db,`registrations/${fid}/${rid}`));
+  const target=rootSnap.exists()?`registrations/${fid}/${rid}`:`forms/${fid}/registrations/${rid}`;
+  await update(ref(db,target),{slotId:newSlotId,meetLink:null,calEventId:null});
   toast('Franja reasignada. El link de Meet fue removido — genera nuevamente.');
 };
 
 // ── DELETE REG ────────────────────────────────────────────────────
 window._deleteReg = async (fid,rid) => {
   if (!confirm('¿Eliminar este registro?')) return;
-  await remove(ref(db,`forms/${fid}/registrations/${rid}`));
+  // Borra en ambas rutas (nueva y antigua) para que no quede nada
+  await Promise.all([
+    remove(ref(db,`registrations/${fid}/${rid}`)),
+    remove(ref(db,`forms/${fid}/registrations/${rid}`))
+  ]);
+  toast('Inscripción eliminada');
   window._openClassDetail(fid);
 };
 
@@ -1978,10 +1986,9 @@ window._deleteSlot=async(fid,sid)=>{
   if (!confirm('¿Eliminar esta franja? Los estudiantes asignados perderán su slot.')) return;
   await remove(ref(db,`forms/${fid}/slotsMeta/${sid}`));
   // Remove all registrations in this slot
-  const fSnap=await get(ref(db,`forms/${fid}/registrations`));
-  const regs=fSnap.val()||{};
-  const toDelete=Object.entries(regs).filter(([,r])=>r.slotId===sid);
-  for (const [rid] of toDelete) await remove(ref(db,`forms/${fid}/registrations/${rid}`));
+  const [nSnap,rSnap]=await Promise.all([get(ref(db,`forms/${fid}/registrations`)),get(ref(db,`registrations/${fid}`))]);
+  for (const [rid,r] of Object.entries(nSnap.val()||{})) if (r.slotId===sid) await remove(ref(db,`forms/${fid}/registrations/${rid}`));
+  for (const [rid,r] of Object.entries(rSnap.val()||{})) if (r.slotId===sid) await remove(ref(db,`registrations/${fid}/${rid}`));
   window._openClassDetail(fid);
 };
 
