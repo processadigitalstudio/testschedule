@@ -497,6 +497,8 @@ function showOrgModal(orgId,data){
         <input type="text" id="om-email-subj" placeholder="Citación a Examen de Inglés — {nombre} {apellido}" value="${data?.emailSubject||'Citación a Examen de Inglés — {nombre} {apellido}'}">
         <label>Google OAuth Client ID <span class="text-muted">(para crear Meet automático)</span></label>
         <input type="text" id="om-gcal" placeholder="xxxx.apps.googleusercontent.com" value="${data?.googleClientId||''}">
+        <label>URL de Drive (Apps Script) <span class="text-muted">(inscripciones en tiempo real, termina en /exec)</span></label>
+        <input type="text" id="om-drive" placeholder="https://script.google.com/macros/s/.../exec" value="${(data?.driveWebhook||'').replace(/"/g,'&quot;')}">
         <div class="modal-footer">
           <button class="btn btn-secondary" onclick="document.getElementById('orgModal').remove()">Cancelar</button>
           <button class="btn btn-primary" onclick="window._saveOrg('${orgId||''}')">Guardar</button>
@@ -534,9 +536,11 @@ window._saveOrg = async (orgId) => {
   const emailTemplate = window._orgModalQuill ? window._orgModalQuill.root.innerHTML : '';
   const emailSubject  = document.getElementById('om-email-subj').value.trim();
   const googleClientId= document.getElementById('om-gcal').value.trim();
+  const driveWebhook  = document.getElementById('om-drive').value.trim();
   if (!name) return alert('Escribe el nombre.');
+  if (driveWebhook && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(driveWebhook)) return alert('La URL de Drive debe ser de Apps Script y terminar en /exec.');
   const id = orgId || name.toLowerCase().replace(/\s+/g,'-').replace(/[^a-z0-9-]/g,'');
-  await set(ref(db,`orgs/${id}`),{name,logoUrl,emailTemplate,emailSubject,googleClientId});
+  await update(ref(db,`orgs/${id}`),{name,logoUrl,emailTemplate,emailSubject,googleClientId,driveWebhook});
   document.getElementById('orgModal').remove();
   window._nav('sa-orgs');
   toast('Organización guardada');
