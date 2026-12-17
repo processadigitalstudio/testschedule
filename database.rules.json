@@ -1,7 +1,7 @@
 {
   "rules": {
     "orgs": {
-      ".read": "auth != null",
+      ".read": true,
       ".write": "auth != null"
     },
     "users": {
@@ -15,7 +15,12 @@
     "registrations": {
       ".read": "auth != null",
       "$formId": {
-        ".write": true
+        ".read": true,
+        ".write": "auth != null",
+        "$regId": {
+          ".write": "!data.exists() && newData.exists()",
+          ".validate": "newData.hasChildren(['nombre','correo','slotId'])"
+        }
       }
     }
   }

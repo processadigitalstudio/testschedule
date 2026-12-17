@@ -2202,7 +2202,8 @@ async function renderStudentForm(fid){
       }
     } catch(e) {
       btn.disabled=false; btn.textContent='Confirmar inscripción';
-      err.textContent='No se pudo guardar tu inscripción. Intenta de nuevo.';
+      // Con las reglas nuevas, escribir sobre un documento ya inscrito es rechazado por el servidor
+      err.textContent=/permission_denied/i.test(String(e?.code||e?.message||''))?dupMsg:'No se pudo guardar tu inscripción. Intenta de nuevo.';
       err.classList.remove('hidden');
       return;
     }
